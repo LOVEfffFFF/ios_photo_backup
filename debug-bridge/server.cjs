@@ -29,6 +29,11 @@ async function readJson(req, limit) {
   } catch { throw fail(400, 'Invalid JSON object'); }
 }
 
+// 一次调试会话最多接受多少张照片。
+// **必须与 lib/ui/live_debug_page.dart 的 _maxSelect 保持一致**，
+// 否则 App 能选、服务端会以 400 拒绝。
+const MAX_ASSETS = 30;
+
 function createBridge({directory, pairToken = String(crypto.randomInt(100000, 1000000)),
   controlToken = crypto.randomBytes(32).toString('hex'), now = Date.now,
   lifetimeMs = 7 * 24 * 60 * 60 * 1000} = {}) {
@@ -82,9 +87,9 @@ function createBridge({directory, pairToken = String(crypto.randomInt(100000, 10
       }
       if (route === '/device/connect' && req.method === 'POST') {
         const body = await readJson(req, 64 * 1024);
-        if (!Array.isArray(body.assets) || !body.assets.length || body.assets.length > 10 ||
+        if (!Array.isArray(body.assets) || !body.assets.length || body.assets.length > MAX_ASSETS ||
             body.assets.some(a => !a || !validKey(a.key) || typeof a.label !== 'string' || a.label.length > 512) ||
-            new Set(body.assets.map(a => a.key)).size !== body.assets.length) throw fail(400, 'Select 1 to 10 assets on phone');
+            new Set(body.assets.map(a => a.key)).size !== body.assets.length) throw fail(400, `Select 1 to ${MAX_ASSETS} assets on phone`);
         if (session && session.status?.enabled && now() - session.lastSeen < 15000) throw fail(409, 'A phone session is already connected');
         for (const job of jobs.values()) if (['queued', 'running'].includes(job.state)) {
           job.state = 'interrupted'; save(job.id + '.json', job);
