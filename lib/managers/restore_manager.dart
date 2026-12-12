@@ -223,6 +223,27 @@ class RestoreManager {
         pending.add(record);
       }
 
+      // 同一时刻并列的资产（典型：在相册里「复制」出来的 A(1)，它的 creationDate
+      // 与原图逐位相同）在备份时是按时间倒序抓取的，副本排在原件前面；而相册里
+      // 显示的是原件在前。不翻转的话，恢复后就会变成 A(1) A。
+      // 翻转后「写入相册的先后」和下面微秒偏移的先后都与原相册一致。
+      final tieGroups = <String, List<int>>{};
+      for (var i = 0; i < pending.length; i++) {
+        final key = pending[i].creationTimestamp.toStringAsFixed(6);
+        tieGroups.putIfAbsent(key, () => <int>[]).add(i);
+      }
+      var flippedGroups = 0;
+      for (final indexes in tieGroups.values) {
+        if (indexes.length < 2) {
+          continue;
+        }
+        final ordered = indexes.map((i) => pending[i]).toList();
+        for (var j = 0; j < indexes.length; j++) {
+          pending[indexes[j]] = ordered[ordered.length - 1 - j];
+        }
+        flippedGroups++;
+      }
+
       yield RestoreProgress(
         completed: 0,
         total: records.length,
@@ -231,6 +252,7 @@ class RestoreManager {
         logMessage: '核对完成：原照片仍在相册 $skippedOriginal 条（跳过）｜'
             '指纹匹配到本机已有 $skippedByPrint 条（跳过）｜'
             '已导入且仍在相册 $skippedRestored 条（跳过）｜待恢复 ${pending.length} 条'
+            '${flippedGroups > 0 ? '｜同一时刻并列 $flippedGroups 组已按相册顺序翻转' : ''}'
             '${rebuiltFromManifest ? '｜记录来自电脑清单' : ''}',
       );
 
@@ -271,7 +293,7 @@ class RestoreManager {
         _RestoreOutcome? outcome;
         String? failure;
 
-        // 同一时间戳的多张照片，按备份记录里的先后顺序加微秒级偏移，
+        // 同一时间戳的多张照片，按上面已翻正的相册顺序加微秒级偏移，
         // 保证恢复后它们在相册中的相对次序与原相册一致、且每次结果可复现
         final timestampKey = record.creationTimestamp.toStringAsFixed(6);
         final duplicateIndex = timestampSeen[timestampKey] ?? 0;
