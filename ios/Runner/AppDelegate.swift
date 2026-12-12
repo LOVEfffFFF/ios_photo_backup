@@ -689,6 +689,46 @@ private func photoBackupSignalHandler(_ sig: Int32) {
         }
     }
 
+    /// 把单个资源**整体读进内存**（与详情页 `getAssetFullInfo` 完全相同的读法）
+    ///
+    /// ## 为什么附加资源要改成这个读法
+    ///
+    /// 实况照片连读多个资源时，`Adjustments.plist` 会**稳定**拿到 AAE 的字节
+    ///（2026-12-12 实测 9/9 复现：导出字节数与 AAE 完全相同，落盘文件逐字节等于 .aae）。
+    /// 而详情页用「整体读进内存 + 内存里算哈希」的写法，读同一个资源从来没错过。
+    /// 两者唯一的结构差别是导出时边读边写文件句柄，所以附加资源改成
+    /// 「先整体读进内存 → 再一次性写盘」。附加资源都是 KB~MB 级
+    ///（渲染图约 2 MB、视频约 6 MB），进内存没有压力。
+    ///
+    /// 另外每次都用**全新的** `PHAssetResourceRequestOptions`：共用同一个实例
+    /// 是另一个可疑的串数据来源，顺手排除。
+    private func readResourceIntoMemory(
+        _ resource: PHAssetResource,
+        completion: @escaping (Result<(data: Data, sha256: String), Error>) -> Void
+    ) {
+        let options = PHAssetResourceRequestOptions()
+        options.isNetworkAccessAllowed = true
+        var buffer = Data()
+        var hasher = SHA256()
+        PHAssetResourceManager.default().requestData(
+            for: resource,
+            options: options,
+            dataReceivedHandler: { chunk in
+                buffer.append(chunk)
+                hasher.update(data: chunk)
+            },
+            completionHandler: { error in
+                if let error = error {
+                    completion(.failure(error))
+                    return
+                }
+                let hex = hasher.finalize()
+                    .map { String(format: "%02x", $0) }.joined()
+                completion(.success((data: buffer, sha256: hex)))
+            }
+        )
+    }
+
     /// 导出单个资源：边接收边写盘边算 SHA256
     ///
     /// ## 为什么不用 writeData(for:toFile:)
@@ -2601,14 +2641,27 @@ private func hashAssetResources(call: FlutterMethodCall, result: @escaping Flutt
                     extraIndex += 1
                     let url = Self.extraResourceURL(
                         mainURL: mainURL, role: item.role, resource: item.resource)
-                    self.exportResource(item.resource, to: url, options: options) { r in
+                    // 先整体读进内存，再一次性写盘（见 readResourceIntoMemory 的注释）
+                    self.readResourceIntoMemory(item.resource) { r in
                         switch r {
                         case .success(let info2):
+                            do {
+                                try info2.data.write(to: url)
+                            } catch {
+                                failedExtras.append([
+                                    "role": item.role,
+                                    "uti": item.resource.uniformTypeIdentifier,
+                                    "filename": item.resource.originalFilename,
+                                    "error": "写盘失败: \(error.localizedDescription)",
+                                ])
+                                exportNextExtra()
+                                return
+                            }
                             extraResults.append([
                                 "role": item.role,
                                 "path": url.path,
                                 "sha256": info2.sha256,
-                                "bytes": info2.bytes,
+                                "bytes": info2.data.count,
                                 "uti": item.resource.uniformTypeIdentifier,
                                 "filename": item.resource.originalFilename,
                                 // 诊断用：原槽位信息
