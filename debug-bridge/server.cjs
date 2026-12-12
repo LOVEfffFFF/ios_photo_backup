@@ -36,8 +36,12 @@ async function readJson(req, limit) {
 // App 侧用编译变量覆盖：--dart-define=DEBUG_MAX_ASSETS=50
 const DEFAULT_MAX_ASSETS = 30;
 
-function createBridge({directory, pairToken = String(crypto.randomInt(100000, 1000000)),
-  controlToken = crypto.randomBytes(32).toString('hex'), now = Date.now,
+function createBridge({directory,
+  // 前台模式（start-debug.ps1 -Foreground）下由脚本预先生成令牌并打印连接码，
+  // 这里优先读环境变量，保证「屏幕上印的码」与「服务实际校验的码」是同一个。
+  pairToken = process.env.PB_PAIR_TOKEN || String(crypto.randomInt(100000, 1000000)),
+  controlToken = process.env.PB_CONTROL_TOKEN || crypto.randomBytes(32).toString('hex'),
+  now = Date.now,
   maxAssets = Number(process.env.PB_MAX_ASSETS) || DEFAULT_MAX_ASSETS,
   lifetimeMs = 7 * 24 * 60 * 60 * 1000} = {}) {
   const expiresAt = now() + lifetimeMs;
