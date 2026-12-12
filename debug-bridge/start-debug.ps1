@@ -1,6 +1,10 @@
-param([int]$Port = 18081)
+param([int]$Port = 18081, [int]$MaxAssets = 30)
 $ErrorActionPreference = 'Stop'
 if ($Port -lt 1024 -or $Port -gt 65535) {throw 'Invalid port'}
+if ($MaxAssets -lt 1 -or $MaxAssets -gt 200) {throw 'Invalid MaxAssets (1-200)'}
+# 调试会话允许选择的照片张数上限，server.cjs 读这个环境变量。
+# 必须与 App 侧 kMaxDebugAssets 一致（App 用 --dart-define=DEBUG_MAX_ASSETS=N 覆盖）。
+$env:PB_MAX_ASSETS = [string]$MaxAssets
 $taskNode = (Get-Command node -ErrorAction Stop).Source
 $taskData = Join-Path $PSScriptRoot ('data\live-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '-' + [guid]::NewGuid().ToString('N').Substring(0, 6))
 New-Item -ItemType Directory -Path $taskData -Force | Out-Null

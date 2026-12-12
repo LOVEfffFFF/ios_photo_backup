@@ -11,6 +11,16 @@ import '../services/manifest_index.dart';
 import '../services/server_client.dart';
 import '../services/server_config.dart';
 
+/// 一次实时调试最多选多少张照片。
+///
+/// 可用**编译变量**覆盖，不用改代码：
+///   flutter build ios --dart-define=DEBUG_MAX_ASSETS=50
+///
+/// 必须与 debug-bridge 侧保持一致（`start-debug.ps1 -MaxAssets N` 或环境变量
+/// `PB_MAX_ASSETS`），否则 App 能选、服务端会以 400 拒绝。
+const int kMaxDebugAssets =
+    int.fromEnvironment('DEBUG_MAX_ASSETS', defaultValue: 30);
+
 class LiveDebugPage extends StatefulWidget {
   const LiveDebugPage({super.key});
   @override
@@ -18,11 +28,6 @@ class LiveDebugPage extends StatefulWidget {
 }
 
 class _LiveDebugPageState extends State<LiveDebugPage> with WidgetsBindingObserver {
-  /// 一次调试最多选多少张。
-  /// **必须与 debug-bridge/server.cjs 的 MAX_ASSETS 保持一致**，
-  /// 否则 App 能选、服务端会以 400 拒绝。
-  static const int _maxSelect = 30;
-
   final _address = TextEditingController();
   final _token = TextEditingController();
   final Set<String> _selected = {};
@@ -81,7 +86,7 @@ class _LiveDebugPageState extends State<LiveDebugPage> with WidgetsBindingObserv
   }
 
   Future<void> _connect() async {
-    if (_selected.isEmpty || _selected.length > _maxSelect || _locked) return;
+    if (_selected.isEmpty || _selected.length > kMaxDebugAssets || _locked) return;
     _session?.removeListener(_update); _session?.dispose();
     try {
       final chosen = _records.where((r) => _selected.contains(r.localIdentifier)).toList();
@@ -176,7 +181,7 @@ class _LiveDebugPageState extends State<LiveDebugPage> with WidgetsBindingObserv
                 : (value) => setState(() {_allowRoundTrip = value ?? false;}),
               title: const Text('允许创建恢复副本进行往返测试'),
               subtitle: const Text('本次连接最多十次；原照片保留，副本可在断开后手动清理。')),
-            Text('选择测试照片（${_selected.length}/$_maxSelect）', style: Theme.of(context).textTheme.titleMedium),
+            Text('选择测试照片（${_selected.length}/$kMaxDebugAssets）', style: Theme.of(context).textTheme.titleMedium),
             if (_records.isEmpty) const Text('没有备份记录，请先备份测试照片。'),
             SizedBox(height: 250, child: ListView.builder(
               itemCount: _records.length,
@@ -184,7 +189,7 @@ class _LiveDebugPageState extends State<LiveDebugPage> with WidgetsBindingObserv
                 final record = _records[index];
                 final selected = _selected.contains(record.localIdentifier);
                 return CheckboxListTile(value: selected,
-                  onChanged: _locked || (!selected && _selected.length >= _maxSelect) ? null : (value) => setState(() {
+                  onChanged: _locked || (!selected && _selected.length >= kMaxDebugAssets) ? null : (value) => setState(() {
                     if (value == true) {_selected.add(record.localIdentifier);} else {_selected.remove(record.localIdentifier);}
                   }),
                   title: Text(record.relativePath.split('/').last, maxLines: 2, overflow: TextOverflow.ellipsis),

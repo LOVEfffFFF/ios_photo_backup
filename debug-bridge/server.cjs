@@ -30,12 +30,15 @@ async function readJson(req, limit) {
 }
 
 // 一次调试会话最多接受多少张照片。
-// **必须与 lib/ui/live_debug_page.dart 的 _maxSelect 保持一致**，
-// 否则 App 能选、服务端会以 400 拒绝。
-const MAX_ASSETS = 30;
+// 优先级：createBridge({maxAssets}) > 环境变量 PB_MAX_ASSETS > DEFAULT_MAX_ASSETS。
+// start-debug.ps1 的 -MaxAssets 会写进 PB_MAX_ASSETS。
+// **必须与 App 侧 lib/ui/live_debug_page.dart 的 kMaxDebugAssets 一致**，
+// App 侧用编译变量覆盖：--dart-define=DEBUG_MAX_ASSETS=50
+const DEFAULT_MAX_ASSETS = 30;
 
 function createBridge({directory, pairToken = String(crypto.randomInt(100000, 1000000)),
   controlToken = crypto.randomBytes(32).toString('hex'), now = Date.now,
+  maxAssets = Number(process.env.PB_MAX_ASSETS) || DEFAULT_MAX_ASSETS,
   lifetimeMs = 7 * 24 * 60 * 60 * 1000} = {}) {
   const expiresAt = now() + lifetimeMs;
   const jobs = new Map();
@@ -87,9 +90,9 @@ function createBridge({directory, pairToken = String(crypto.randomInt(100000, 10
       }
       if (route === '/device/connect' && req.method === 'POST') {
         const body = await readJson(req, 64 * 1024);
-        if (!Array.isArray(body.assets) || !body.assets.length || body.assets.length > MAX_ASSETS ||
+        if (!Array.isArray(body.assets) || !body.assets.length || body.assets.length > maxAssets ||
             body.assets.some(a => !a || !validKey(a.key) || typeof a.label !== 'string' || a.label.length > 512) ||
-            new Set(body.assets.map(a => a.key)).size !== body.assets.length) throw fail(400, `Select 1 to ${MAX_ASSETS} assets on phone`);
+            new Set(body.assets.map(a => a.key)).size !== body.assets.length) throw fail(400, `Select 1 to ${maxAssets} assets on phone`);
         if (session && session.status?.enabled && now() - session.lastSeen < 15000) throw fail(409, 'A phone session is already connected');
         for (const job of jobs.values()) if (['queued', 'running'].includes(job.state)) {
           job.state = 'interrupted'; save(job.id + '.json', job);
