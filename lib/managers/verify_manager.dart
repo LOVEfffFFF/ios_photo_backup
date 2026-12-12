@@ -308,13 +308,14 @@ class VerifyManager {
             relativePath: record.livePhotoVideoRelativePath!,
             targetPath: videoPath,
           );
-          restoredId = await PhotoLibraryHelper.saveLivePhotoToLibrary(
+          final saved = await PhotoLibraryHelper.saveLivePhotoToLibrary(
             photoPath: mainPath,
             videoPath: videoPath,
             creationTimestamp: record.creationTimestamp,
             photoFilename: originalName,
             videoFilename: originalVideoName,
-          ) ?? '';
+          );
+          restoredId = saved.id ?? '';
           _safeDelete(videoPath);
         } catch (_) {
           restoredId = '';

@@ -795,8 +795,10 @@ class PhotoLibraryHelper {
 
   /// 将 Live Photo（图片+视频）写入系统相册
   ///
-  /// 返回新资产的 localIdentifier，失败返回 null
-  static Future<String?> saveLivePhotoToLibrary({
+  /// 返回新资产的 localIdentifier 与失败原因。原生会把「哪个资源被拒收」
+  /// 一并带回来 —— 之前只回 false，界面上只能看到「写入相册失败」，
+  /// 完全不知道是照片资源还是配对视频出的问题。
+  static Future<({String? id, String? error})> saveLivePhotoToLibrary({
     required String photoPath,
     required String videoPath,
     required double creationTimestamp,
@@ -804,7 +806,7 @@ class PhotoLibraryHelper {
     String videoFilename = '',
   }) async {
     try {
-      final result = await _channel.invokeMethod('saveLivePhotoToLibrary', {
+      final raw = await _channel.invokeMethod('saveLivePhotoToLibrary', {
         'photoPath': photoPath,
         'videoPath': videoPath,
         'creationDate': creationTimestamp * 1000,
@@ -812,12 +814,23 @@ class PhotoLibraryHelper {
         if (photoFilename.isNotEmpty) 'photoFilename': photoFilename,
         if (videoFilename.isNotEmpty) 'videoFilename': videoFilename,
       });
-      if (result is String) {
-        return result;
+      if (raw is String) {
+        // 旧版原生只返回 localIdentifier 字符串
+        return (
+          id: raw.isEmpty ? null : raw,
+          error: raw.isEmpty ? '原生返回空结果' : null,
+        );
       }
-      return null;
+      if (raw is Map) {
+        final id = raw['id'] as String?;
+        return (
+          id: (id == null || id.isEmpty) ? null : id,
+          error: raw['error'] as String?,
+        );
+      }
+      return (id: null, error: '原生返回未知结果');
     } catch (e) {
-      return null;
+      return (id: null, error: '$e');
     }
   }
 

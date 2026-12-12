@@ -1053,12 +1053,25 @@ private func photoBackupSignalHandler(_ sig: Int32) {
     /// 返回 nil 表示「没有原名可用」，此时 `addResource` 收到 nil 选项，
     /// 行为与旧版完全一致（相册回退到显示暂存文件名）。
     private static func creationOptions(
-        originalFilename: String?
+        originalFilename: String?,
+        fileURL: URL? = nil
     ) -> PHAssetResourceCreationOptions? {
         guard let name = originalFilename, !name.isEmpty else { return nil }
         let options = PHAssetResourceCreationOptions()
         // 只取最后一段：清单里的名字万一带了路径，整串塞进 originalFilename 会被相册拒收
-        options.originalFilename = URL(fileURLWithPath: name).lastPathComponent
+        var filename = URL(fileURLWithPath: name).lastPathComponent
+        // 扩展名必须与真实文件一致：编辑过的实况照片，主图在系统里的原名是
+        // FullSizeRender.jpg，但导出的字节其实是 HEIC。名字与内容对不上时
+        // iOS 会把这次 addResource 判为无效，整条写入直接失败（错误还被 try? 吞掉）。
+        if let fileURL = fileURL {
+            let actualExt = fileURL.pathExtension.lowercased()
+            let namedExt = (filename as NSString).pathExtension.lowercased()
+            if !actualExt.isEmpty && namedExt != actualExt {
+                let stem = (filename as NSString).deletingPathExtension
+                filename = "\(stem.isEmpty ? "asset" : stem).\(actualExt)"
+            }
+        }
+        options.originalFilename = filename
         return options
     }
 
@@ -1077,7 +1090,7 @@ private func savePhotoWithExtras(call: FlutterMethodCall, result: @escaping Flut
     // 主文件原名：清单里记着 iOS 里的原始文件名（IMG_7677.DNG），
     // 写回相册才能让恢复结果看起来是「自己的照片」而不是一串时间戳。
     // 旧备份没有该字段时传空 → options 为 nil，行为与以前完全一致。
-    let mainOptions = Self.creationOptions(originalFilename: args["mainFilename"] as? String)
+    let mainOptions = Self.creationOptions(originalFilename: args["mainFilename"] as? String, fileURL: fileURL)
 
     // 槽位编号实测：Apple 文档**不给 rawValue**，只能跑出来看。
     // 这条日志一次性钉死全部编号，以后写槽位逻辑不必再靠猜。
@@ -2679,7 +2692,20 @@ private func hashAssetResources(call: FlutterMethodCall, result: @escaping Flutt
         }
 
         let resources = PHAssetResource.assetResources(for: asset)
-        guard let videoResource = resources.first(where: { $0.type == .pairedVideo }) else {
+        // 主图与配对视频必须来自同一次「渲染」，否则 iOS 整条拒收。
+        // 主图按 pickPrimaryResource 规则 2 优先取 fullSizePhoto（渲染图），
+        // 此时配对视频必须取同批渲染的 fullSizePairedVideo；
+        // 原始 pairedVideo 只能配原始 photo（RAW 资产走规则 1，主图是原片）。
+        // 之前固定取 pairedVideo，编辑过的实况照片就变成了「渲染图 + 原始视频」，
+        // 恢复时表现为写入相册失败，而原生只打印一行 console 日志，界面上看不到。
+        let hasRaw = resources.contains { Self.isRawUTI($0.uniformTypeIdentifier) }
+        let mainIsRendered = !hasRaw && resources.contains { $0.type == .fullSizePhoto }
+        let videoResource = (mainIsRendered
+            ? resources.first(where: { $0.type == .fullSizePairedVideo })
+            : nil)
+            ?? resources.first(where: { $0.type == .pairedVideo })
+            ?? resources.first(where: { $0.type == .fullSizePairedVideo })
+        guard let videoResource = videoResource else {
             result(false)
             return
         }
@@ -2735,7 +2761,7 @@ private func hashAssetResources(call: FlutterMethodCall, result: @escaping Flutt
         // 原名回写：不传的话相册里显示的是本地暂存名（20261108_222035_xxx.dng），
         // 恢复出来的照片看起来像外人的文件
         let mainOptions = Self.creationOptions(
-            originalFilename: args["mainFilename"] as? String)
+            originalFilename: args["mainFilename"] as? String, fileURL: fileURL)
         var newLocalIdentifier: String?
 
         PHPhotoLibrary.shared().performChanges {
@@ -2775,7 +2801,7 @@ private func hashAssetResources(call: FlutterMethodCall, result: @escaping Flutt
 
         let creationDate = Date(timeIntervalSince1970: creationDateTimeInterval / 1000.0)
         let mainOptions = Self.creationOptions(
-            originalFilename: args["mainFilename"] as? String)
+            originalFilename: args["mainFilename"] as? String, fileURL: fileURL)
         var newLocalIdentifier: String?
 
         PHPhotoLibrary.shared().performChanges {
@@ -2819,27 +2845,44 @@ private func hashAssetResources(call: FlutterMethodCall, result: @escaping Flutt
 
         let creationDate = Date(timeIntervalSince1970: creationDateTimeInterval / 1000.0)
         // Live Photo 的两个资源各有各的原名（IMG_7677.HEIC / IMG_7677.MOV）
+        // fileURL 一起传进去：原名扩展名和真实字节不一致时会被自动纠正
         let photoOptions = Self.creationOptions(
-            originalFilename: args["photoFilename"] as? String)
+            originalFilename: args["photoFilename"] as? String, fileURL: photoURL)
         let videoOptions = Self.creationOptions(
-            originalFilename: args["videoFilename"] as? String)
+            originalFilename: args["videoFilename"] as? String, fileURL: videoURL)
         var newLocalIdentifier: String?
+        var resourceError: String?
 
         PHPhotoLibrary.shared().performChanges {
             let request = PHAssetCreationRequest.forAsset()
-            try? request.addResource(with: .photo, fileURL: photoURL, options: photoOptions)
-            try? request.addResource(with: .pairedVideo, fileURL: videoURL, options: videoOptions)
+            // 不能用 try?：addResource 抛错时整条请求会变成「没有资源」，
+            // performChanges 只回一个含糊的失败，事后完全看不出是哪一步的问题。
+            do {
+                try request.addResource(with: .photo, fileURL: photoURL, options: photoOptions)
+            } catch {
+                resourceError = "照片资源被拒收：\(error.localizedDescription)"
+            }
+            do {
+                try request.addResource(with: .pairedVideo, fileURL: videoURL, options: videoOptions)
+            } catch {
+                resourceError = (resourceError.map { $0 + "；" } ?? "")
+                    + "配对视频被拒收：\(error.localizedDescription)"
+            }
             request.creationDate = creationDate
             newLocalIdentifier = request.placeholderForCreatedAsset?.localIdentifier
         } completionHandler: { success, error in
             DispatchQueue.main.async {
-                if let error = error {
-                    print("PhotoBackup: Save Live Photo failed: \(error)")
+                let failure = resourceError ?? error?.localizedDescription
+                if let failure = failure {
+                    print("PhotoBackup: Save Live Photo failed: \(failure)")
                 }
-                if success, let identifier = newLocalIdentifier {
-                    result(identifier)
+                if success, let identifier = newLocalIdentifier, failure == nil {
+                    result(["id": identifier])
                 } else {
-                    result(false)
+                    result([
+                        "id": NSNull(),
+                        "error": failure ?? "写入相册失败（系统未返回原因）",
+                    ])
                 }
             }
         }

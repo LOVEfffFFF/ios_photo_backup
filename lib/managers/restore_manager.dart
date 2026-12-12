@@ -455,13 +455,19 @@ class RestoreManager {
               mainFilename: originalMainName,
             );
           } else if (videoPath != null) {
-            newAssetId = await PhotoLibraryHelper.saveLivePhotoToLibrary(
+            final saved = await PhotoLibraryHelper.saveLivePhotoToLibrary(
               photoPath: mainPath,
               videoPath: videoPath,
               creationTimestamp: effectiveTimestamp,
               photoFilename: originalMainName,
               videoFilename: originalVideoName,
             );
+            newAssetId = saved.id;
+            // 把原生带回的原因抛出去：实况照片失败通常是「主图与配对视频
+            // 不是同一次渲染」或「原名扩展名与字节不符」，两者要修的地方不同
+            if (newAssetId == null) {
+              throw Exception('实况照片写入失败：${saved.error ?? '未知原因'}');
+            }
           } else if (record.extraResources.isNotEmpty) {
             // 有附加资源（ProRAW 的 DNG / Adjustments.plist / .aae）时，
             // 必须一起写入 —— 只写主文件的话恢复后相册认不出 RAW、风格也会丢（GAP-R1/R2）
