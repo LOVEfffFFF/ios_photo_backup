@@ -2572,16 +2572,36 @@ private func hashAssetResources(call: FlutterMethodCall, result: @escaping Flutt
                 }
             case .success(let info):
                 let mainURL = Self.targetURL(for: targetPath, resource: primary)
-                // 导出附加资源（逐个，失败不阻断主文件）
+                // 导出附加资源：**必须一个一个来**（失败不阻断主文件）
+                //
+                // 曾经这里用 DispatchGroup 并发导出同一个资产的多个资源，
+                // 结果 7 张人像照片里 4 张的 Adjustments.plist 装的是 AAE 的字节
+                //（大小、sha256 与 .aae 完全一致，而手机上的真实配方比它大几十字节）。
+                // 原因是 PHAssetResourceManager 对**同一资产**并发 requestData 时
+                // 会把另一个资源的数据投递过来 —— 回调里拿到的就是错的 resource 数据。
+                // 附加资源都是 KB 级，串行导出没有性能代价。
                 var extraResults: [[String: Any]] = []
                 var failedExtras: [[String: Any]] = []
-                let group = DispatchGroup()
-                let lock = NSLock()
-                for item in extras {
-                    group.enter()
-                    let url = Self.extraResourceURL(mainURL: mainURL, role: item.role, resource: item.resource)
+                var extraIndex = 0
+
+                func exportNextExtra() {
+                    if extraIndex >= extras.count {
+                        var payload = self.exportResult(
+                            path: mainURL.path, sha256: info.sha256,
+                            bytes: info.bytes, summary: summary)
+                        // 主文件的原始文件名与真实 UTI
+                        payload = self.attachPrimaryIdentity(payload, resource: primary)
+                        payload["extraResources"] = extraResults
+                        payload["failedExtras"] = failedExtras
+                        payload["resourceDebug"] = picked.debug
+                        DispatchQueue.main.async { result(payload) }
+                        return
+                    }
+                    let item = extras[extraIndex]
+                    extraIndex += 1
+                    let url = Self.extraResourceURL(
+                        mainURL: mainURL, role: item.role, resource: item.resource)
                     self.exportResource(item.resource, to: url, options: options) { r in
-                        lock.lock()
                         switch r {
                         case .success(let info2):
                             extraResults.append([
@@ -2605,21 +2625,10 @@ private func hashAssetResources(call: FlutterMethodCall, result: @escaping Flutt
                                 "error": error.localizedDescription,
                             ])
                         }
-                        lock.unlock()
-                        group.leave()
+                        exportNextExtra()
                     }
                 }
-                group.notify(queue: .global()) {
-                    var payload = self.exportResult(
-                        path: mainURL.path, sha256: info.sha256,
-                        bytes: info.bytes, summary: summary)
-                    // 主文件的原始文件名与真实 UTI
-                    payload = self.attachPrimaryIdentity(payload, resource: primary)
-                    payload["extraResources"] = extraResults
-                    payload["failedExtras"] = failedExtras
-                    payload["resourceDebug"] = picked.debug
-                    DispatchQueue.main.async { result(payload) }
-                }
+                exportNextExtra()
             }
         }
     }
