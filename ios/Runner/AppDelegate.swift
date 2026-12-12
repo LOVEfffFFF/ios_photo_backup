@@ -942,7 +942,7 @@ private func photoBackupSignalHandler(_ sig: Int32) {
     private static func pickPrimaryResource(
         _ classified: [(resource: PHAssetResource, role: String)],
         rawResourceCount: Int,
-        isLivePhoto: Bool = false
+        preferOriginal: Bool = false
     ) -> (primary: PHAssetResource?, debug: [[String: Any]]) {
         var primary: PHAssetResource?
         var reason = "(未选中任何资源)"
@@ -957,18 +957,19 @@ private func photoBackupSignalHandler(_ sig: Int32) {
 
         // 规则 2：没有 RAW 的普通资产，沿用槽位优先级（与旧行为一致）
         if primary == nil {
-            // 实况照片例外：**原始静帧**（.photo）当主文件，和 RAW 的「原片当主文件」
-            // 保持同一个思路 —— 编辑效果靠「配方 + 渲染图」两个附加资源还原。
+            // **有编辑的资产（实况照片、人像模式、任何 hasAdjustments）例外**：
+            // 取**原始静帧**（.photo）当主文件，和 RAW 的「原片当主文件」同一个思路 ——
+            // 编辑效果靠「配方 + 渲染图」两个附加资源还原。
             //
             // 为什么不能取渲染图：渲染图一旦当了主文件，它就不在附加资源里，
-            // 「配方 + 渲染图」这一对永远凑不齐，写入时按成对规则直接拒绝；
-            // 就算强行只写渲染图，恢复出来的实况照片也没有配方，滤镜/风格全丢
-            //（2026-12-12 真机实测：恢复成功但滤镜没了）。
+            // 「配方 + 渲染图」这一对永远凑不齐，写入时被成对规则直接拒绝。
+            // 2026-12-12 真机实测两次：实况照片（滤镜没了 / 实况没了）、
+            // 人像模式 IMG_8369（高调单色光）直接恢复失败，都是这个原因。
             var order: [PHAssetResourceType] = [
                 .fullSizePhoto, .photo, .alternatePhoto,
                 .fullSizeVideo, .video,
             ]
-            if isLivePhoto {
+            if preferOriginal {
                 order = [.photo, .fullSizePhoto, .alternatePhoto, .fullSizeVideo, .video]
             }
             for t in order {
@@ -2400,7 +2401,10 @@ private func hashAssetResources(call: FlutterMethodCall, result: @escaping Flutt
         }
         let picked = Self.pickPrimaryResource(
             classified, rawResourceCount: resources.count,
-            isLivePhoto: asset.mediaSubtypes.contains(.photoLive))
+            // 实况照片、人像模式、任何被编辑过的资产都要以原图当主文件，
+            // 否则渲染图占了主槽位、配方与渲染图凑不成对
+            preferOriginal: asset.mediaSubtypes.contains(.photoLive)
+                || asset.hasAdjustments)
 
         let target: PHAssetResource?
         if preferVideo {
@@ -2519,7 +2523,9 @@ private func hashAssetResources(call: FlutterMethodCall, result: @escaping Flutt
         // 主文件选择 + 诊断信息（诊断数组会一路回传 Dart 落进 App 日志）
         let picked = Self.pickPrimaryResource(
             classified, rawResourceCount: resources.count,
-            isLivePhoto: asset.mediaSubtypes.contains(.photoLive)
+            // 同上：编辑过的资产（人像模式 / 实况 / 普通滤镜）都以原图为主文件
+            preferOriginal: asset.mediaSubtypes.contains(.photoLive)
+                || asset.hasAdjustments
         )
         guard let primary = picked.primary else {
             result(["error": "没有可备份的资源",
