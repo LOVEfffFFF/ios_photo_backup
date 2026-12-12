@@ -223,6 +223,24 @@ class RestoreManager {
         pending.add(record);
       }
 
+      // 从旧到新：相册里照片按拍摄时间正序排，恢复也按这个顺序写。
+      // 这样「最近项目」里最后落盘的是最新一张（与正常拍摄的观感一致），
+      // 中途中断时先写进去的也是最老的一批。
+      //
+      // 排序必须显式带原下标做次级键：Dart 的 List.sort 是**不稳定排序**，
+      // 同一时间戳的并列项一旦被打乱，下面的翻转逻辑（它依赖备份时
+      // 「时间倒序抓取」留下的次序）就会得出错误结果。
+      final byTimeThenOriginal = <({int i, BackupRecord r})>[
+        for (var i = 0; i < pending.length; i++) (i: i, r: pending[i]),
+      ];
+      byTimeThenOriginal.sort((a, b) {
+        final byTime = a.r.creationTimestamp.compareTo(b.r.creationTimestamp);
+        return byTime != 0 ? byTime : a.i.compareTo(b.i);
+      });
+      pending
+        ..clear()
+        ..addAll(byTimeThenOriginal.map((e) => e.r));
+
       // 同一时刻并列的资产（典型：在相册里「复制」出来的 A(1)，它的 creationDate
       // 与原图逐位相同）在备份时是按时间倒序抓取的，副本排在原件前面；而相册里
       // 显示的是原件在前。不翻转的话，恢复后就会变成 A(1) A。
@@ -252,6 +270,7 @@ class RestoreManager {
         logMessage: '核对完成：原照片仍在相册 $skippedOriginal 条（跳过）｜'
             '指纹匹配到本机已有 $skippedByPrint 条（跳过）｜'
             '已导入且仍在相册 $skippedRestored 条（跳过）｜待恢复 ${pending.length} 条'
+            '｜按拍摄时间从旧到新写入'
             '${flippedGroups > 0 ? '｜同一时刻并列 $flippedGroups 组已按相册顺序翻转' : ''}'
             '${rebuiltFromManifest ? '｜记录来自电脑清单' : ''}',
       );
