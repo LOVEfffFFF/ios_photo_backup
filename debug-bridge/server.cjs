@@ -168,7 +168,16 @@ function createBridge({directory,
         if (!scanEffects && !original && !copy) throw fail(403, 'Target was not selected on phone');
         if (body.kind === 'roundTrip' && (!original || !session.allowRoundTrip || session.roundTrips >= 10)) throw fail(403, 'Round-trip not allowed or session limit reached');
         if ([...jobs.values()].some(j => j.sessionId === session.id && ['queued', 'running'].includes(j.state))) throw fail(409, 'Wait for the current job');
-        if (jobs.size >= 50) throw fail(429, 'Bridge task limit reached; start a new debug session');
+        // 任务表原来只增不减：一次调试 10 张 × 反复 inspect 很容易把 50 条上限打满，
+        // 之后所有请求都被 429 拒掉，只能重启桥。提交新任务前先回收旧的已完成任务。
+        if (jobs.size >= 200) {
+          const finished = [...jobs.values()]
+            .filter(j => j.state !== 'queued' && j.state !== 'running')
+            .sort((a, b) => a.createdAt - b.createdAt);
+          const drop = Math.min(finished.length, jobs.size - 200);
+          for (const j of finished.slice(0, drop)) jobs.delete(j.id);
+        }
+        if (jobs.size >= 500) throw fail(429, 'Bridge task limit reached; start a new debug session');
         const job = {id: crypto.randomUUID(), sessionId: session.id, kind: body.kind,
           target: scanEffects ? '' : body.target, ...(variant !== 'baseline' ? {importVariant: variant} : {}), state: 'queued', createdAt: now()};
         if (job.kind === 'roundTrip') session.roundTrips++;
