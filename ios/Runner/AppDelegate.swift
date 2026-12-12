@@ -935,7 +935,8 @@ private func photoBackupSignalHandler(_ sig: Int32) {
     /// - Returns: 主资源（nil = 无可备份资源）+ 诊断明细数组
     private static func pickPrimaryResource(
         _ classified: [(resource: PHAssetResource, role: String)],
-        rawResourceCount: Int
+        rawResourceCount: Int,
+        isLivePhoto: Bool = false
     ) -> (primary: PHAssetResource?, debug: [[String: Any]]) {
         var primary: PHAssetResource?
         var reason = "(未选中任何资源)"
@@ -950,10 +951,20 @@ private func photoBackupSignalHandler(_ sig: Int32) {
 
         // 规则 2：没有 RAW 的普通资产，沿用槽位优先级（与旧行为一致）
         if primary == nil {
-            let order: [PHAssetResourceType] = [
+            // 实况照片例外：**原始静帧**（.photo）当主文件，和 RAW 的「原片当主文件」
+            // 保持同一个思路 —— 编辑效果靠「配方 + 渲染图」两个附加资源还原。
+            //
+            // 为什么不能取渲染图：渲染图一旦当了主文件，它就不在附加资源里，
+            // 「配方 + 渲染图」这一对永远凑不齐，写入时按成对规则直接拒绝；
+            // 就算强行只写渲染图，恢复出来的实况照片也没有配方，滤镜/风格全丢
+            //（2026-12-12 真机实测：恢复成功但滤镜没了）。
+            var order: [PHAssetResourceType] = [
                 .fullSizePhoto, .photo, .alternatePhoto,
                 .fullSizeVideo, .video,
             ]
+            if isLivePhoto {
+                order = [.photo, .fullSizePhoto, .alternatePhoto, .fullSizeVideo, .video]
+            }
             for t in order {
                 if let hit = classified.first(where: { $0.resource.type == t }) {
                     primary = hit.resource
@@ -1091,6 +1102,16 @@ private func savePhotoWithExtras(call: FlutterMethodCall, result: @escaping Flut
     // 写回相册才能让恢复结果看起来是「自己的照片」而不是一串时间戳。
     // 旧备份没有该字段时传空 → options 为 nil，行为与以前完全一致。
     let mainOptions = Self.creationOptions(originalFilename: args["mainFilename"] as? String, fileURL: fileURL)
+
+    // 实况照片：主图之外还要把配对视频一起写进去，否则恢复出来只是一张静态照片。
+    // 视频可选 —— 普通照片/视频/旧备份不会传这两个参数。
+    let videoURL: URL? = (args["videoPath"] as? String).map { URL(fileURLWithPath: $0) }
+    let videoOptions = Self.creationOptions(
+        originalFilename: args["videoFilename"] as? String, fileURL: videoURL)
+    if let v = videoURL, !FileManager.default.fileExists(atPath: v.path) {
+        result(["id": NSNull(), "error": "配对视频不存在，未导入"])
+        return
+    }
 
     // 槽位编号实测：Apple 文档**不给 rawValue**，只能跑出来看。
     // 这条日志一次性钉死全部编号，以后写槽位逻辑不必再靠猜。
@@ -1244,6 +1265,19 @@ private func savePhotoWithExtras(call: FlutterMethodCall, result: @escaping Flut
                         "[warn]   ✗ 附加资源被拒 kind=\(e.kind) type=\(e.type.rawValue)"
                         + " 文件=\(e.url.lastPathComponent) → \(error.localizedDescription)"
                     )
+                }
+            }
+            // 配对视频与主图、配方、渲染图同批提交：分两批写会让 iOS
+            // 先建一个静态资产、再无处安放视频
+            if let videoURL = videoURL {
+                do {
+                    try request.addResource(
+                        with: .pairedVideo, fileURL: videoURL, options: videoOptions)
+                    AppDelegate.appendLogLine("[info]   ✓ 配对视频写入成功")
+                } catch {
+                    failure = "配对视频写入被拒: \(error.localizedDescription)"
+                    AppDelegate.appendLogLine(
+                        "[error]   ✗ 配对视频写入被拒: \(error.localizedDescription)")
                 }
             }
             request.creationDate = creationDate
@@ -2355,7 +2389,8 @@ private func hashAssetResources(call: FlutterMethodCall, result: @escaping Flutt
             return (resource: $0, role: role)
         }
         let picked = Self.pickPrimaryResource(
-            classified, rawResourceCount: resources.count)
+            classified, rawResourceCount: resources.count,
+            isLivePhoto: asset.mediaSubtypes.contains(.photoLive))
 
         let target: PHAssetResource?
         if preferVideo {
@@ -2473,7 +2508,8 @@ private func hashAssetResources(call: FlutterMethodCall, result: @escaping Flutt
 
         // 主文件选择 + 诊断信息（诊断数组会一路回传 Dart 落进 App 日志）
         let picked = Self.pickPrimaryResource(
-            classified, rawResourceCount: resources.count
+            classified, rawResourceCount: resources.count,
+            isLivePhoto: asset.mediaSubtypes.contains(.photoLive)
         )
         guard let primary = picked.primary else {
             result(["error": "没有可备份的资源",
@@ -2699,7 +2735,11 @@ private func hashAssetResources(call: FlutterMethodCall, result: @escaping Flutt
         // 之前固定取 pairedVideo，编辑过的实况照片就变成了「渲染图 + 原始视频」，
         // 恢复时表现为写入相册失败，而原生只打印一行 console 日志，界面上看不到。
         let hasRaw = resources.contains { Self.isRawUTI($0.uniformTypeIdentifier) }
-        let mainIsRendered = !hasRaw && resources.contains { $0.type == .fullSizePhoto }
+        // 实况照片的主图现在取**原始静帧**（见 pickPrimaryResource 的实况分支），
+        // 所以配对视频也必须取原始的 pairedVideo —— 两者同源才配得上。
+        let mainIsRendered = !hasRaw
+            && !asset.mediaSubtypes.contains(.photoLive)
+            && resources.contains { $0.type == .fullSizePhoto }
         let videoResource = (mainIsRendered
             ? resources.first(where: { $0.type == .fullSizePairedVideo })
             : nil)

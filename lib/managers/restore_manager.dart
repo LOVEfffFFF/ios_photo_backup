@@ -454,6 +454,21 @@ class RestoreManager {
               creationTimestamp: effectiveTimestamp,
               mainFilename: originalMainName,
             );
+          } else if (videoPath != null && record.extraResources.isNotEmpty) {
+            // 实况照片 + 附加资源：走和 RAW 完全相同的那条路 ——
+            // 原图当 .photo、配方 .adjustmentData、渲染图 .fullSizePhoto、
+            // 视频 .pairedVideo，四者同批提交。
+            // 只写「主图 + 视频」（下面那个分支）会把配方丢掉，恢复出来
+            // 是一张没有滤镜的实况照片（2026-12-12 真机实测）。
+            newAssetId = await _saveWithExtras(
+              record,
+              mainPath,
+              effectiveTimestamp,
+              client,
+              manifest,
+              videoPath: videoPath,
+              videoFilename: originalVideoName,
+            );
           } else if (videoPath != null) {
             final saved = await PhotoLibraryHelper.saveLivePhotoToLibrary(
               photoPath: mainPath,
@@ -533,8 +548,10 @@ Future<String?> _saveWithExtras(
   String mainPath,
   double timestamp,
   ServerClient client,
-  ManifestIndex? manifest,
-) async {
+  ManifestIndex? manifest, {
+  String? videoPath,
+  String? videoFilename,
+}) async {
   final tempDir = await FileHelper.getUploadTempDirectory();
     final base = p.basename(mainPath);
     // 主文件原名：清单 main 条目里的 iOS 文件名。写回相册后
@@ -594,7 +611,18 @@ Future<String?> _saveWithExtras(
     }
 
     if (downloaded.isEmpty) {
-      // 一个都没拿到，退回只写主文件
+      // 一个附加资源都没拿到：实况照片仍要保住「主图 + 视频」，
+      // 否则退化成静态照片；其余情况退回只写主文件。
+      if (videoPath != null) {
+        final saved = await PhotoLibraryHelper.saveLivePhotoToLibrary(
+          photoPath: mainPath,
+          videoPath: videoPath,
+          creationTimestamp: timestamp,
+          photoFilename: originalName,
+          videoFilename: videoFilename ?? '',
+        );
+        return saved.id;
+      }
       return PhotoLibraryHelper.savePhotoToLibrary(
         filePath: mainPath,
         creationTimestamp: timestamp,
@@ -608,6 +636,8 @@ Future<String?> _saveWithExtras(
         creationTimestamp: timestamp,
         extras: downloaded,
         mainFilename: originalName,
+        videoPath: videoPath ?? '',
+        videoFilename: videoFilename ?? '',
       );
       if (!r.ok) {
         LogService.instance.write(

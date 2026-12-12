@@ -891,6 +891,8 @@ class PhotoLibraryHelper {
     List<Map<String, String>> extras = const [],
     String mainFilename = '',
     bool allowUnpaired = false,
+    String videoPath = '',
+    String videoFilename = '',
   }) async {
     try {
       final raw = await _channel.invokeMethod('savePhotoWithExtras', {
@@ -901,6 +903,9 @@ class PhotoLibraryHelper {
         if (allowUnpaired) 'allowUnpaired': true,
         // 主文件原名（清单里的 main 条目）—— 相册里显示原名而不是暂存名
         if (mainFilename.isNotEmpty) 'mainFilename': mainFilename,
+        // 实况照片的配对视频：与主图、配方、渲染图同批提交
+        if (videoPath.isNotEmpty) 'videoPath': videoPath,
+        if (videoFilename.isNotEmpty) 'videoFilename': videoFilename,
       });
       if (raw is String) {
         // 旧版原生只返回路径字符串
