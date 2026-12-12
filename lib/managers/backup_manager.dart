@@ -535,6 +535,14 @@ class BackupManager {
     // 这样接收端能按资产把多文件归到一起，恢复时一并写回相册。
     final extraRecords = <BackupResource>[];
     for (final ex in exportResult.extraResources) {
+      // 实况照片的视频资源在这里跳过：它走下面 isLivePhoto 的独立通道。
+      // 不跳过的后果实测过 —— `.pairedVideo` 与 `.fullSizePairedVideo` 都
+      // 被分类成 role=pairedVideo，导出时写到同一个临时文件、上传时又抢
+      // 同一个服务端路径（`<base>.pairedVideo.mov`），两份字节互相覆盖，
+      // 接收端每次都报「内容校验失败」并拒绝落盘，白白多传 4~8 MB。
+      if (ex.role == 'pairedVideo') {
+        continue;
+      }
       final exFile = File(ex.path);
       if (!await exFile.exists()) {
         continue;
