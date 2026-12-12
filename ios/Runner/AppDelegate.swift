@@ -844,8 +844,14 @@ private func photoBackupSignalHandler(_ sig: Int32) {
         if isRawUTI(uti) { return "raw" }
 
         switch r.type {
-        case .pairedVideo, .fullSizePairedVideo:
+        // 两个配对视频必须分开：原始静帧配 `.pairedVideo`，渲染静帧配
+        // `.fullSizePairedVideo`。合成一个 role 会让两者写同一个文件名
+        //（互相覆盖、哈希校验失败），恢复时也会少写一个 —— 实测少写
+        // `.fullSizePairedVideo` 后，写入了渲染静帧的实况照片「滤镜有了但实况没了」。
+        case .pairedVideo:
             return "pairedVideo"
+        case .fullSizePairedVideo:
+            return "fullSizePairedVideo"
         case .photo, .fullSizePhoto, .alternatePhoto:
             return "main"
         case .video, .fullSizeVideo:
@@ -1421,6 +1427,10 @@ private static func phAssetResourceType(forRestoreType kind: String) -> PHAssetR
         return .adjustmentData
     case "pairedVideo":
         return .pairedVideo
+    case "fullSizePairedVideo":
+        // 渲染静帧的配对视频（原图里 type(10)）。写了 `.fullSizePhoto` 就必须
+        // 把它一起写，否则 iOS 拿渲染静帧当主画面、配不上原始视频，实况就没了。
+        return .fullSizePairedVideo
     case "fullSizePhoto":
         return .fullSizePhoto
     case "photo":

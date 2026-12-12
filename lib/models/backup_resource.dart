@@ -102,6 +102,10 @@ class BackupResource {
         return 'fullSizePhoto';
       case 'pairedVideo':
         return 'pairedVideo';
+      // 渲染静帧的配对视频（type 10）：与 `.fullSizePhoto` 是同一对，
+      // 少写它就会出现「滤镜有了、实况没了」
+      case 'fullSizePairedVideo':
+        return 'fullSizePairedVideo';
       // 旧记录兜底：2026-10-18 起新备份的 ProRAW 把 DNG 当主文件，
       // 不会进 extraResources。
       case 'raw':
