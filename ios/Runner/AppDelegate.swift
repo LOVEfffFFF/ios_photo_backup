@@ -571,6 +571,12 @@ private func photoBackupSignalHandler(_ sig: Int32) {
                     "localIdentifier": asset.localIdentifier,
                     "creationDate": created,
                     "tieIndex": tie,
+                    // 实况播放效果（iOS 11+ 公开属性）：0=无/默认 1=循环 2=来回 3=长曝光
+                    //
+                    // 这是判断「循环/来回/长曝光」的官方途径。配方里也能读到
+                    // （AutoLoop 的 settings.flavor），但那是私有 JSON 结构，且
+                    // 6.4KB 的配方超过调试页回读上限会被截断 —— 用这个字段更稳。
+                    "playbackVariation": Int(asset.playbackVariation.rawValue),
                     "mediaType": self.mediaTypeString(asset.mediaType),
                     "isLivePhoto": asset.mediaSubtypes.contains(.photoLive),
                     "pixelWidth": asset.pixelWidth,
@@ -1915,6 +1921,12 @@ private static func phAssetResourceType(forRestoreType kind: String) -> PHAssetR
                         "originalFilename": resources.first?.originalFilename ?? "",
                         "subtypes": (Self.subtypeInfo(asset)["names"] as? [String]) ?? [],
                         "subtypeRawValue": (Self.subtypeInfo(asset)["rawValue"] as? Int) ?? 0,
+                        // 实况播放效果（公开属性）：0=无/默认 1=循环 2=来回 3=长曝光。
+                        // 与 subtype 的 photoLive 位组合才能定性五种状态：
+                        //   live=true  + 0        → 普通实况
+                        //   live=true  + 1/2/3    → 循环 / 来回 / 长曝光
+                        //   live=false + 有配对视频 → 关闭实况
+                        "playbackVariation": Int(asset.playbackVariation.rawValue),
                         "hasAdjustments": asset.hasAdjustments,
                         "hasLocation": asset.location != nil,
                         "latitude": asset.location?.coordinate.latitude ?? 0,

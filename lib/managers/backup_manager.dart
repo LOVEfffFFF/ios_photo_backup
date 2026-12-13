@@ -358,6 +358,9 @@ class BackupManager {
         // 并列组内的抓取序号（GAP-O3/O4）：同一拍摄时间的副本与原图靠它定次序。
         // 0 = 抓取到的第一张 = 相册里显示的最后一张。
         final tieIndex = (asset['tieIndex'] as num?)?.toInt() ?? 0;
+        // 实况播放效果（公开属性）：0=无/默认 1=循环 2=来回 3=长曝光
+        final playbackVariation =
+            (asset['playbackVariation'] as num?)?.toInt() ?? 0;
 
         var bytesThisAsset = 0;
         String? failure;
@@ -375,6 +378,7 @@ class BackupManager {
               pixelHeight: pixelHeight,
               albums: albums,
               tieIndex: tieIndex,
+              playbackVariation: playbackVariation,
               pendingRecords: pendingRecords,
             );
           } else if (mediaType == 'image') {
@@ -389,6 +393,7 @@ class BackupManager {
               pixelHeight: pixelHeight,
               albums: albums,
               tieIndex: tieIndex,
+              playbackVariation: playbackVariation,
               pendingRecords: pendingRecords,
             );
           } else {
@@ -493,6 +498,7 @@ class BackupManager {
     required int? pixelHeight,
     required List<String> albums,
     required int tieIndex,
+    required int playbackVariation,
     required List<BackupRecord> pendingRecords,
   }) async {
     // 扩展名只是占位，原生会按资源真实类型写入并返回实际路径
@@ -533,6 +539,8 @@ class BackupManager {
         pixelHeight: pixelHeight,
         // 并列组内的抓取序号：恢复时靠它还原「同一时刻」几张照片的真实次序
         tieIndex: tieIndex,
+        // 实况播放效果（循环/来回/长曝光）：与「是否实况」组合定性五种状态
+        playbackVariation: playbackVariation,
         // 相册归属只随主文件那一行上传：接收端按 serverPath 记账，
         // 附加资源行不必重复同一份相册信息
         albums: albums,
@@ -712,6 +720,7 @@ class BackupManager {
         extraResources: extraRecords,
         albums: albums,
         tieIndex: tieIndex,
+        playbackVariation: playbackVariation,
       ),
     );
 
@@ -729,6 +738,7 @@ class BackupManager {
     required int? pixelHeight,
     required List<String> albums,
     required int tieIndex,
+    required int playbackVariation,
     required List<BackupRecord> pendingRecords,
   }) async {
     final fileName =
@@ -763,6 +773,7 @@ class BackupManager {
         pixelWidth: pixelWidth,
         pixelHeight: pixelHeight,
         tieIndex: tieIndex,
+        playbackVariation: playbackVariation,
         albums: albums,
         contentSha256: exportResult.sha256,
         resourceTotal: exportResult.resourceTotal,
@@ -791,6 +802,7 @@ class BackupManager {
         pixelHeight: pixelHeight,
         albums: albums,
         tieIndex: tieIndex,
+        playbackVariation: playbackVariation,
         contentSha256: exportResult.sha256,
         resourceTotal: exportResult.resourceTotal,
         resourcePrimary: exportResult.resourcePrimary,

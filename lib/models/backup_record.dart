@@ -33,6 +33,18 @@ class BackupRecord {
   /// 旧记录没有该字段时为 0，恢复逻辑会退回「按记录顺序翻转」的旧行为。
   final int tieIndex;
 
+  /// 实况播放效果（`PHAsset.playbackVariation`，iOS 11+ 公开属性）
+  ///
+  /// 0 = 无/默认（普通实况或非实况）、1 = 循环播放、2 = 来回播放、3 = 长曝光。
+  /// 与「是否实况」组合才能定性五种状态：
+  ///   isLivePhoto=true + 0     → 普通实况
+  ///   isLivePhoto=true + 1/2/3 → 循环 / 来回 / 长曝光
+  ///   isLivePhoto=false + 有配对视频 → 「关闭实况」
+  ///
+  /// 配方里也能读到（`AutoLoop` 的 `settings.flavor`），但那是私有 JSON 结构；
+  /// 官方属性更稳，也不受调试页回读上限（4KB）影响。旧记录没有该字段时为 0。
+  final int playbackVariation;
+
   /// 像素宽高（拍摄时的尺寸）
   ///
   /// 与设备无关的识别依据之一：换设备后 localIdentifier 全变，但「拍摄时间 +
@@ -114,6 +126,7 @@ class BackupRecord {
     this.extraResources = const [],
     this.albums = const [],
     this.tieIndex = 0,
+    this.playbackVariation = 0,
     double? creationTimestamp,
   }) : creationTimestamp =
             creationTimestamp ?? creationDate.millisecondsSinceEpoch / 1000.0;
@@ -147,6 +160,7 @@ class BackupRecord {
           .where((e) => e.isNotEmpty)
           .toList(),
       tieIndex: (json['tieIndex'] as num?)?.toInt() ?? 0,
+      playbackVariation: (json['playbackVariation'] as num?)?.toInt() ?? 0,
     );
   }
 
@@ -168,6 +182,7 @@ class BackupRecord {
       'extraResources': extraResources.map((e) => e.toJson()).toList(),
       'albums': albums,
       'tieIndex': tieIndex,
+      'playbackVariation': playbackVariation,
     };
   }
 }

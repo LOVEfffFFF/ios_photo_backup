@@ -169,6 +169,9 @@ class ManifestEntry {
   /// 只对 `role=main` 有意义；旧清单没有该字段时为 0，恢复侧会退回旧规则。
   final int tieIndex;
 
+  /// 实况播放效果（0=无/默认 1=循环 2=来回 3=长曝光），旧清单为 0
+  final int playbackVariation;
+
   /// 是否是资产的主文件
   ///
   /// 清单里一个资产会有多条：main / pairedVideo / raw / adjustment / adjustmentAAE。
@@ -194,6 +197,7 @@ class ManifestEntry {
     this.originalFilename = '',
     this.albums = const [],
     this.tieIndex = 0,
+    this.playbackVariation = 0,
   });
 
   bool get isPairedVideo => role == 'pairedVideo';
@@ -220,6 +224,7 @@ class ManifestEntry {
             .where((v) => v.isNotEmpty)
             .toList(),
         tieIndex: (e['tieIndex'] as num?)?.toInt() ?? 0,
+        playbackVariation: (e['playbackVariation'] as num?)?.toInt() ?? 0,
       );
 
   /// 该条目对应的资产指纹
@@ -466,6 +471,8 @@ class ManifestIndex {
           albums: e.albums,
           // 并列组内的抓取序号：沙盒丢了也能还原「同一时刻」几张的真实次序
           tieIndex: e.tieIndex,
+          // 实况播放效果：与「是否实况」组合定性五种状态
+          playbackVariation: e.playbackVariation,
         ),
       );
     }
