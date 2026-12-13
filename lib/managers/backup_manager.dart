@@ -571,7 +571,13 @@ class BackupManager {
       // 被分类成 role=pairedVideo，导出时写到同一个临时文件、上传时又抢
       // 同一个服务端路径（`<base>.pairedVideo.mov`），两份字节互相覆盖，
       // 接收端每次都报「内容校验失败」并拒绝落盘，白白多传 4~8 MB。
-      if (ex.role == 'pairedVideo') {
+      // 只跳过「实况照片」的配对视频 —— 它走下面 isLivePhoto 的独立通道。
+      //
+      // 不能无条件跳过：「关闭实况」的资产 mediaType 是 image（subtype 不含
+      // photoLive 位），但**仍然带一个 pairedVideo 资源**。无脑跳过会让这份视频
+      // 永远进不了备份，恢复时只能得到一张静态照片（2026-12-13 真机实测：
+      // 相册里原本显示「实况关闭」，恢复后变成普通静态照片）。
+      if (ex.role == 'pairedVideo' && isLivePhoto) {
         continue;
       }
       final exFile = File(ex.path);
