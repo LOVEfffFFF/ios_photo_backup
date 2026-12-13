@@ -387,6 +387,38 @@ class RestoreManager {
         }
 
         final fileName = p.basename(record.relativePath);
+        // 写入成功后立刻回读副本状态：实况位 / 播放效果 / 编辑 / 资源类型。
+        // 恢复出来的副本拿不到原 ID，过去只能人眼看相册；有了这一行日志，
+        // 「循环/来回/长曝光/关闭实况」是否真的还原可以直接判读。
+        String? stateNote;
+        if (failure == null && outcome?.newAssetId != null) {
+          final state =
+              await PhotoLibraryHelper.getAssetState(outcome!.newAssetId!);
+          if (state != null) {
+            final live = state['isLivePhoto'] == true;
+            final pv = (state['playbackVariation'] as num?)?.toInt() ?? 0;
+            final adj = state['hasAdjustments'] == true;
+            final types = ((state['resourceTypes'] as List?) ?? const [])
+                .map((e) => '$e')
+                .join(',');
+            stateNote = '实况=${live ? '是' : '否'}'
+                '｜播放=${_variationLabel(pv)}'
+                '｜编辑=${adj ? '有' : '无'}'
+                '｜资源=[$types]';
+            // 与备份时的记录比对，不一致就明确告警（不阻断，恢复本身已成功）
+            final expectedLive = record.mediaType == 'live_photo';
+            if (expectedLive != live || record.playbackVariation != pv) {
+              LogService.instance.write(
+                LogLevel.warn,
+                'restore',
+                '恢复后状态与备份不一致：$fileName'
+                '｜期望 实况=${expectedLive ? '是' : '否'}'
+                ' 播放=${_variationLabel(record.playbackVariation)}'
+                '｜实际 $stateNote',
+              );
+            }
+          }
+        }
         if (failure == null && outcome != null) {
           // 每个文件一条日志：序号 / 文件名 / 类型 / 大小 / 耗时 / 相对路径
           yield RestoreProgress(
@@ -399,6 +431,7 @@ class RestoreManager {
                 '｜${_mediaLabel(record)}'
                 '｜${_fmtBytes(outcome.bytes)}'
                 '｜${stopwatch.elapsedMilliseconds}ms'
+                '${stateNote == null ? '' : '｜$stateNote'}'
                 '｜${record.relativePath}',
           );
         } else {
@@ -939,5 +972,19 @@ String _mediaLabel(BackupRecord record) {
       return '照片';
     default:
       return record.mediaType;
+  }
+}
+
+/// 实况播放效果的可读名（对应 PHAsset.playbackVariation 的原始值）
+String _variationLabel(int raw) {
+  switch (raw) {
+    case 1:
+      return '循环';
+    case 2:
+      return '来回';
+    case 3:
+      return '长曝光';
+    default:
+      return '无/默认';
   }
 }

@@ -342,6 +342,32 @@ class PhotoLibraryHelper {
     return null;
   }
 
+  /// 读取单个资产的「状态摘要」（轻量：只查属性，不读资源内容）
+  ///
+  /// 用途：恢复完立刻回读副本状态，确认「实况/播放效果/编辑」是否真的还原，
+  /// 不用人眼看相册。恢复出来的副本拿不到原始 localIdentifier，所以必须用
+  /// **新资产的 ID** 调这个接口。
+  ///
+  /// 返回：`subtypeRawValue` / `isLivePhoto` / `playbackVariation` /
+  /// `hasAdjustments` / `resourceTypes`（资源类型清单）。
+  static Future<Map<String, dynamic>?> getAssetState(
+    String localIdentifier,
+  ) async {
+    if (localIdentifier.isEmpty) return null;
+    try {
+      final raw = await _channel.invokeMethod('getAssetState', {
+        'localIdentifier': localIdentifier,
+      });
+      if (raw is! Map) return null;
+      final err = raw['error'] as String?;
+      if (err != null && err.isNotEmpty) return null;
+      return raw.map((k, v) => MapEntry('$k', v));
+    } catch (e) {
+      LogService.instance.write(LogLevel.warn, 'restore', '回读资产状态异常：$e');
+      return null;
+    }
+  }
+
   /// 读取照片的完整信息（真读每个资源的字节，不是查属性）
   ///
   /// 比 [getAssetDetail] 慢得多：ProRAW 资产要流式读完 70MB DNG。

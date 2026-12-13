@@ -305,6 +305,8 @@ private func photoBackupSignalHandler(_ sig: Int32) {
             addAssetsToAlbums(call: call, result: result)
         case "getAssetFullInfo":
             getAssetFullInfo(call: call, result: result)
+        case "getAssetState":
+            getAssetState(call: call, result: result)
         case "getAssetThumbnails":
             getAssetThumbnails(call: call, result: result)
         case "probeAdjustmentVariants":
@@ -1895,6 +1897,40 @@ private static func phAssetResourceType(forRestoreType kind: String) -> PHAssetR
     /// 一个 ProRAW 资产是 70MB DNG + 8MB 渲染图 + 编辑指令。并发读快一点，
     /// 但要处理回调顺序、共享状态同步、单个资源失败不牵连其他…
     /// 收益抵不上风险。详情页是人主动点开的，等几秒可以接受。
+    /// 读取单个资产的「状态摘要」—— 恢复完立刻回读用
+    ///
+    /// 恢复出来的副本拿不到原始 `localIdentifier`（记录里存的是已删除原图的 ID），
+    /// 所以「恢复后到底是什么状态」过去只能靠人眼看相册。这里给一个轻量接口：
+    /// 只读 subtype / photoLive / playbackVariation / hasAdjustments / 资源类型，
+    /// **不读资源内容**（不像 getAssetFullInfo 那样把每个资源都跑一遍 requestData）。
+    ///
+    /// 五个状态的判定（`photoLive` 与 `playbackVariation` 组合）：
+    ///   true  + 0     → 普通实况
+    ///   true  + 1/2/3 → 循环 / 来回 / 长曝光
+    ///   false + 0     → 静态照片（含「关闭实况」降级后的结果）
+    private func getAssetState(call: FlutterMethodCall, result: @escaping FlutterResult) {
+        guard let args = call.arguments as? [String: Any],
+              let localIdentifier = args["localIdentifier"] as? String,
+              !localIdentifier.isEmpty else {
+            result(["error": "参数不完整"])
+            return
+        }
+        let fetch = PHAsset.fetchAssets(withLocalIdentifiers: [localIdentifier], options: nil)
+        guard let asset = fetch.firstObject else {
+            result(["error": "找不到该资产"])
+            return
+        }
+        let resources = PHAssetResource.assetResources(for: asset)
+        result([
+            "subtypeRawValue": (Self.subtypeInfo(asset)["rawValue"] as? Int) ?? 0,
+            "isLivePhoto": asset.mediaSubtypes.contains(.photoLive),
+            "playbackVariation": Self.playbackVariationRaw(asset),
+            "hasAdjustments": asset.hasAdjustments,
+            // 资源类型清单：判断「视频/配方/渲染图有没有写进去」最直接的证据
+            "resourceTypes": resources.map { Int($0.type.rawValue) },
+        ])
+    }
+
     private func getAssetFullInfo(call: FlutterMethodCall, result: @escaping FlutterResult) {
         guard let args = call.arguments as? [String: Any],
               let localIdentifier = args["localIdentifier"] as? String else {
