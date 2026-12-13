@@ -355,6 +355,9 @@ class BackupManager {
             .map((e) => '$e')
             .where((e) => e.isNotEmpty)
             .toList();
+        // 并列组内的抓取序号（GAP-O3/O4）：同一拍摄时间的副本与原图靠它定次序。
+        // 0 = 抓取到的第一张 = 相册里显示的最后一张。
+        final tieIndex = (asset['tieIndex'] as num?)?.toInt() ?? 0;
 
         var bytesThisAsset = 0;
         String? failure;
@@ -371,6 +374,7 @@ class BackupManager {
               pixelWidth: pixelWidth,
               pixelHeight: pixelHeight,
               albums: albums,
+              tieIndex: tieIndex,
               pendingRecords: pendingRecords,
             );
           } else if (mediaType == 'image') {
@@ -384,6 +388,7 @@ class BackupManager {
               pixelWidth: pixelWidth,
               pixelHeight: pixelHeight,
               albums: albums,
+              tieIndex: tieIndex,
               pendingRecords: pendingRecords,
             );
           } else {
@@ -487,6 +492,7 @@ class BackupManager {
     required int? pixelWidth,
     required int? pixelHeight,
     required List<String> albums,
+    required int tieIndex,
     required List<BackupRecord> pendingRecords,
   }) async {
     // 扩展名只是占位，原生会按资源真实类型写入并返回实际路径
@@ -525,6 +531,8 @@ class BackupManager {
         creationTimestamp: creationTimestamp,
         pixelWidth: pixelWidth,
         pixelHeight: pixelHeight,
+        // 并列组内的抓取序号：恢复时靠它还原「同一时刻」几张照片的真实次序
+        tieIndex: tieIndex,
         // 相册归属只随主文件那一行上传：接收端按 serverPath 记账，
         // 附加资源行不必重复同一份相册信息
         albums: albums,
@@ -697,6 +705,7 @@ class BackupManager {
         resourceAuxiliary: exportResult.resourceAuxiliary,
         extraResources: extraRecords,
         albums: albums,
+        tieIndex: tieIndex,
       ),
     );
 
@@ -713,6 +722,7 @@ class BackupManager {
     required int? pixelWidth,
     required int? pixelHeight,
     required List<String> albums,
+    required int tieIndex,
     required List<BackupRecord> pendingRecords,
   }) async {
     final fileName =
@@ -746,6 +756,7 @@ class BackupManager {
         creationTimestamp: creationTimestamp,
         pixelWidth: pixelWidth,
         pixelHeight: pixelHeight,
+        tieIndex: tieIndex,
         albums: albums,
         contentSha256: exportResult.sha256,
         resourceTotal: exportResult.resourceTotal,
@@ -773,6 +784,7 @@ class BackupManager {
         pixelWidth: pixelWidth,
         pixelHeight: pixelHeight,
         albums: albums,
+        tieIndex: tieIndex,
         contentSha256: exportResult.sha256,
         resourceTotal: exportResult.resourceTotal,
         resourcePrimary: exportResult.resourcePrimary,

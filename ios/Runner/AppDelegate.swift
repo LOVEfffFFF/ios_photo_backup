@@ -551,10 +551,26 @@ private func photoBackupSignalHandler(_ sig: Int32) {
             // 就是三万次查询，扫描会从秒级变成分钟级。
             let albumMap = Self.albumTitlesByAsset()
 
+            // 并列组内的抓取序号（tieIndex）
+            //
+            // 为什么需要：相册里「复制」出来的副本与原图 `creationDate` **逐位相同**，
+            // 两者在排序上是并列项，谁在前只能靠 iOS 内部的次级排序键。抓取用
+            // `creationDate` 倒序，同一时间戳内也按内部次序倒序返回 —— 所以
+            // **抓取序号 0 = 相册里显示的最后一张**，恢复时按 tieIndex 降序写回
+            // 就能还原真实次序。
+            //
+            // 不能靠「记录文件的行序」推断：记录是跨多次备份追加的，分批备份或
+            // 指定照片时，行序等于用户的勾选顺序，与相册次序无关（2026-12-13 实测踩到）。
+            var tieCounters: [Double: Int] = [:]
+
             allAssets.enumerateObjects { asset, _, _ in
+                let created = asset.creationDate?.timeIntervalSince1970 ?? 0
+                let tie = tieCounters[created] ?? 0
+                tieCounters[created] = tie + 1
                 let assetDict: [String: Any] = [
                     "localIdentifier": asset.localIdentifier,
-                    "creationDate": asset.creationDate?.timeIntervalSince1970 ?? 0,
+                    "creationDate": created,
+                    "tieIndex": tie,
                     "mediaType": self.mediaTypeString(asset.mediaType),
                     "isLivePhoto": asset.mediaSubtypes.contains(.photoLive),
                     "pixelWidth": asset.pixelWidth,

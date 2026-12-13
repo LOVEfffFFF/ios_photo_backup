@@ -21,6 +21,18 @@ class BackupRecord {
   /// 媒体类型: "image" / "video" / "live_photo"
   final String mediaType;
 
+  /// 并列组内的抓取序号（0 = 抓取到的第一张）
+  ///
+  /// 相册里「复制」出来的副本与原图 `creationDate` **逐位相同**，谁在前只能靠
+  /// iOS 内部的次级排序键。备份用 `creationDate` 倒序抓取，同一时间戳内也按
+  /// 内部次序倒序返回，所以 **tieIndex 越大 = 相册里显示得越靠前**。
+  /// 恢复时按 tieIndex 降序写回即可还原真实次序。
+  ///
+  /// 不能靠记录文件的行序推断：记录跨多次备份追加，分批备份或「指定照片」时
+  /// 行序等于勾选顺序，与相册次序无关（2026-12-13 实测踩到）。
+  /// 旧记录没有该字段时为 0，恢复逻辑会退回「按记录顺序翻转」的旧行为。
+  final int tieIndex;
+
   /// 像素宽高（拍摄时的尺寸）
   ///
   /// 与设备无关的识别依据之一：换设备后 localIdentifier 全变，但「拍摄时间 +
@@ -101,6 +113,7 @@ class BackupRecord {
     this.resourceAuxiliary = const [],
     this.extraResources = const [],
     this.albums = const [],
+    this.tieIndex = 0,
     double? creationTimestamp,
   }) : creationTimestamp =
             creationTimestamp ?? creationDate.millisecondsSinceEpoch / 1000.0;
@@ -133,6 +146,7 @@ class BackupRecord {
           .map((e) => '$e')
           .where((e) => e.isNotEmpty)
           .toList(),
+      tieIndex: (json['tieIndex'] as num?)?.toInt() ?? 0,
     );
   }
 
@@ -153,6 +167,7 @@ class BackupRecord {
       'resourceAuxiliary': resourceAuxiliary,
       'extraResources': extraResources.map((e) => e.toJson()).toList(),
       'albums': albums,
+      'tieIndex': tieIndex,
     };
   }
 }

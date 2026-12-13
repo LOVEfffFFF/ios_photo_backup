@@ -242,24 +242,40 @@ class RestoreManager {
         ..addAll(byTimeThenOriginal.map((e) => e.r));
 
       // 同一时刻并列的资产（典型：在相册里「复制」出来的 A(1)，它的 creationDate
-      // 与原图逐位相同）在备份时是按时间倒序抓取的，副本排在原件前面；而相册里
-      // 显示的是原件在前。不翻转的话，恢复后就会变成 A(1) A。
-      // 翻转后「写入相册的先后」和下面微秒偏移的先后都与原相册一致。
+      // 与原图逐位相同）谁在前，只能靠备份时记下的抓取序号 `tieIndex` 判断：
+      // 备份按时间倒序抓取，同一时间戳内也按内部次序倒序返回，所以
+      // **tieIndex 越大 = 相册里显示得越靠前** → 按 tieIndex 降序写回。
+      //
+      // 不能靠「记录文件的行序」翻转：记录是跨多次备份追加的，分批备份或
+      // 「指定照片」时行序等于勾选顺序，与相册次序无关
+      //（2026-12-13 实测：4 张同刻资产被整体翻反，静态照片跑到实况照片前面）。
+      // 老记录没有 tieIndex（全为 0）时才退回旧的「按行序翻转」行为。
       final tieGroups = <String, List<int>>{};
       for (var i = 0; i < pending.length; i++) {
         final key = pending[i].creationTimestamp.toStringAsFixed(6);
         tieGroups.putIfAbsent(key, () => <int>[]).add(i);
       }
-      var flippedGroups = 0;
+      var reorderedGroups = 0;
+      var legacyFlippedGroups = 0;
       for (final indexes in tieGroups.values) {
         if (indexes.length < 2) {
           continue;
         }
         final ordered = indexes.map((i) => pending[i]).toList();
-        for (var j = 0; j < indexes.length; j++) {
-          pending[indexes[j]] = ordered[ordered.length - 1 - j];
+        if (indexes.any((i) => pending[i].tieIndex > 0)) {
+          // 有真实次序：tieIndex 大 → 相册里靠前 → 先写
+          ordered.sort((a, b) => b.tieIndex.compareTo(a.tieIndex));
+          for (var j = 0; j < indexes.length; j++) {
+            pending[indexes[j]] = ordered[j];
+          }
+          reorderedGroups++;
+        } else {
+          // 老记录没有抓取序号，只能退回旧的「整体翻转」
+          for (var j = 0; j < indexes.length; j++) {
+            pending[indexes[j]] = ordered[ordered.length - 1 - j];
+          }
+          legacyFlippedGroups++;
         }
-        flippedGroups++;
       }
 
       yield RestoreProgress(
@@ -271,7 +287,8 @@ class RestoreManager {
             '指纹匹配到本机已有 $skippedByPrint 条（跳过）｜'
             '已导入且仍在相册 $skippedRestored 条（跳过）｜待恢复 ${pending.length} 条'
             '｜按拍摄时间从旧到新写入'
-            '${flippedGroups > 0 ? '｜同一时刻并列 $flippedGroups 组已按相册顺序翻转' : ''}'
+            '${reorderedGroups > 0 ? '｜同一时刻并列 $reorderedGroups 组已按抓取序号排序' : ''}'
+            '${legacyFlippedGroups > 0 ? '｜$legacyFlippedGroups 组无抓取序号，按旧规则翻转' : ''}'
             '${rebuiltFromManifest ? '｜记录来自电脑清单' : ''}',
       );
 

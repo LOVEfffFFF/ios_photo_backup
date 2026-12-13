@@ -165,6 +165,8 @@ class ServerClient {
     String? pairKey,
     int? pixelWidth,
     int? pixelHeight,
+    /// 并列组内的抓取序号（0 = 抓取到的第一张 = 相册里显示的最后一张）
+    int? tieIndex,
     String? contentSha256,
     int? resourceTotal,
     /// 该资产所属的用户相册标题（GAP-M1）
@@ -196,6 +198,10 @@ class ServerClient {
       }
       if (pixelHeight != null && pixelHeight > 0) {
         request.headers.set('X-Pixel-Height', '$pixelHeight');
+      }
+      if (tieIndex != null && tieIndex > 0) {
+        // 同一时间戳的并列项在相册里的真实次序（GAP-O3/O4）
+        request.headers.set('X-Tie-Index', '$tieIndex');
       }
       // 端到端校验与资源完整度（缺省不发，旧版接收端会忽略未知头）
       if (contentSha256 != null && contentSha256.isNotEmpty) {

@@ -164,6 +164,11 @@ class ManifestEntry {
   /// 恢复时表现与以前一致 —— 照片进「最近项目」。
   final List<String> albums;
 
+  /// 并列组内的抓取序号（0 = 抓取到的第一张 = 相册里显示的最后一张）
+  ///
+  /// 只对 `role=main` 有意义；旧清单没有该字段时为 0，恢复侧会退回旧规则。
+  final int tieIndex;
+
   /// 是否是资产的主文件
   ///
   /// 清单里一个资产会有多条：main / pairedVideo / raw / adjustment / adjustmentAAE。
@@ -188,6 +193,7 @@ class ManifestEntry {
     this.uti = '',
     this.originalFilename = '',
     this.albums = const [],
+    this.tieIndex = 0,
   });
 
   bool get isPairedVideo => role == 'pairedVideo';
@@ -213,6 +219,7 @@ class ManifestEntry {
             .map((v) => '$v')
             .where((v) => v.isNotEmpty)
             .toList(),
+        tieIndex: (e['tieIndex'] as num?)?.toInt() ?? 0,
       );
 
   /// 该条目对应的资产指纹
@@ -457,6 +464,8 @@ class ManifestIndex {
           extraResources: extras,
           // 相册归属随清单一起重建：沙盒丢失后仍能把照片放回原相册
           albums: e.albums,
+          // 并列组内的抓取序号：沙盒丢了也能还原「同一时刻」几张的真实次序
+          tieIndex: e.tieIndex,
         ),
       );
     }
