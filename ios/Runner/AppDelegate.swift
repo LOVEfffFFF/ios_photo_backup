@@ -532,6 +532,24 @@ private func photoBackupSignalHandler(_ sig: Int32) {
 
     // MARK: - 获取所有照片资源
 
+    /// 读取实况播放效果：0=无/默认 1=循环 2=来回 3=长曝光
+    ///
+    /// ## 为什么用 KVC 而不是 `asset.playbackVariation`
+    ///
+    /// Apple 文档上确实有 `PHAsset.playbackVariation`（iOS 11+），但本仓库 CI
+    /// 使用的 SDK 里 **Swift 接口没有这个成员**：
+    /// `error: value of type 'PHAsset' has no member 'playbackVariation'`。
+    /// 它仍然是运行时的 ObjC 属性（.NET 绑定里写着 `Export("playbackVariation")`），
+    /// 所以用 KVC 读。
+    ///
+    /// ⚠️ `responds(to:)` 不能省：KVC 碰到不存在的键会抛 NSException 直接崩溃，
+    /// 这正是当初读 `fileSize` 闪退的原因。探不到就返回 0（当作默认），不影响备份。
+    private static func playbackVariationRaw(_ asset: PHAsset) -> Int {
+        let selector = Selector(("playbackVariation"))
+        guard asset.responds(to: selector) else { return 0 }
+        return (asset.value(forKey: "playbackVariation") as? NSNumber)?.intValue ?? 0
+    }
+
     private func fetchAllAssets(result: @escaping FlutterResult) {
         PHPhotoLibrary.requestAuthorization { status in
             guard self.isPhotoLibraryAccessGranted(status) else {
@@ -576,7 +594,7 @@ private func photoBackupSignalHandler(_ sig: Int32) {
                     // 这是判断「循环/来回/长曝光」的官方途径。配方里也能读到
                     // （AutoLoop 的 settings.flavor），但那是私有 JSON 结构，且
                     // 6.4KB 的配方超过调试页回读上限会被截断 —— 用这个字段更稳。
-                    "playbackVariation": Int(asset.playbackVariation.rawValue),
+                    "playbackVariation": Self.playbackVariationRaw(asset),
                     "mediaType": self.mediaTypeString(asset.mediaType),
                     "isLivePhoto": asset.mediaSubtypes.contains(.photoLive),
                     "pixelWidth": asset.pixelWidth,
@@ -1926,7 +1944,7 @@ private static func phAssetResourceType(forRestoreType kind: String) -> PHAssetR
                         //   live=true  + 0        → 普通实况
                         //   live=true  + 1/2/3    → 循环 / 来回 / 长曝光
                         //   live=false + 有配对视频 → 关闭实况
-                        "playbackVariation": Int(asset.playbackVariation.rawValue),
+                        "playbackVariation": Self.playbackVariationRaw(asset),
                         "hasAdjustments": asset.hasAdjustments,
                         "hasLocation": asset.location != nil,
                         "latitude": asset.location?.coordinate.latitude ?? 0,
