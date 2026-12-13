@@ -240,7 +240,30 @@ class BackupManager {
                 ...manifest.looseFingerprintKeys,
               };
 
+              // ---- 同机优先用 assetId，指纹只在换机时兜底（GAP-O4）----
+              //
+              // 相册里「复制」出来的副本，指纹（拍摄时间 + 类型 + 宽高）与原图
+              // **逐项相同**，只有 localIdentifier 不同。若一律用指纹判重，副本
+              // 会被当成「已备份」静默跳过 —— 用户复制一张照片、只给副本加滤镜，
+              // 增量备份后电脑上只有一张，副本的编辑彻底丢失。
+              //
+              // 所以先看清单与当前相册有没有 ID 交集：
+              //   · 有交集 → 这份清单来自本机，ID 才是身份，指纹不参与跳过；
+              //   · 无交集 → 换机 / 换库，ID 全变了，只能退回指纹（GAP-S2 的场景）。
+              final manifestIds = manifest.assetIds;
+              final libraryIds = <String>{
+                for (final a in assets) (a['localIdentifier'] as String?) ?? '',
+              };
+              final sameDevice = manifestIds.any(libraryIds.contains);
+
               unbacked = unbacked.where((a) {
+                final id = (a['localIdentifier'] as String?) ?? '';
+                if (manifestIds.contains(id)) {
+                  return false; // 本机已备份（沙盒丢了也能靠清单判出来）
+                }
+                if (sameDevice) {
+                  return true; // 同机：ID 不在清单里 = 新资产（含复制件）
+                }
                 final isLive = a['isLivePhoto'] as bool? ?? false;
                 final fp = AssetFingerprint.fromAsset(a, isLivePhoto: isLive);
                 if (localPrints.contains(fp.key) ||

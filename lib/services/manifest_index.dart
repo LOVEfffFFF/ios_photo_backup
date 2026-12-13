@@ -357,6 +357,16 @@ class ManifestIndex {
   /// 已备份主文件的指纹集合
   Set<String> get fingerprintKeys => _byFingerprint.keys.toSet();
 
+  /// 清单里出现过的 assetId（就是各设备上的 localIdentifier）
+  ///
+  /// 用途：同一台设备上，assetId 是比指纹更可靠的「这是哪一张」判据 ——
+  /// 相册里复制出来的副本与原图**指纹逐项相同**（拍摄时间、类型、宽高都一样），
+  /// 只有 assetId 不同。指纹去重会把副本误判成已备份（GAP-O4）。
+  Set<String> get assetIds => {
+        for (final e in entries)
+          if (e.assetId.isNotEmpty) e.assetId,
+      };
+
   /// 已备份主文件的宽松指纹集合
   Set<String> get looseFingerprintKeys => _byLooseFingerprint.keys.toSet();
 
