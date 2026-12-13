@@ -308,7 +308,18 @@ class RestoreManager {
       var completed = 0;
       var failed = 0;
       final total = pending.length;
-      // 记录每个时间戳已出现的次数，用于给同一时刻的照片分配微秒级偏移
+
+      // 并列组的规模按**全部记录**统计，而不是只看本轮待恢复的 pending。
+      // 分批恢复时（先恢复 2 张、下次再恢复 2 张），如果偏移从 0 重新数，
+      // 第二轮会和第一轮撞车、次序错乱。按整组算，任何一次恢复的子集都稳定。
+      final groupSizes = <String, int>{};
+      final groupHasTie = <String, bool>{};
+      for (final r in records) {
+        final k = r.creationTimestamp.toStringAsFixed(6);
+        groupSizes[k] = (groupSizes[k] ?? 0) + 1;
+        if (r.tieIndex > 0) { groupHasTie[k] = true; }
+      }
+      // 老记录（整组都没有抓取序号）才用「按本轮顺序累加」的旧办法
       final timestampSeen = <String, int>{};
 
       for (final record in pending) {
@@ -329,13 +340,24 @@ class RestoreManager {
         _RestoreOutcome? outcome;
         String? failure;
 
-        // 同一时间戳的多张照片，按上面已翻正的相册顺序加微秒级偏移，
-        // 保证恢复后它们在相册中的相对次序与原相册一致、且每次结果可复现
+        // 并列项的微秒偏移：优先用抓取序号（与备份分几次、恢复分几次都无关）
+        //
+        // tieIndex 大 = 相册里靠前 = 时间要更早，所以偏移 = (组内总数-1-tieIndex)。
+        // 例：4 张同刻，tieIndex 3 的那张偏移 +0（最早），tieIndex 0 的偏移 +3µs。
         final timestampKey = record.creationTimestamp.toStringAsFixed(6);
-        final duplicateIndex = timestampSeen[timestampKey] ?? 0;
-        timestampSeen[timestampKey] = duplicateIndex + 1;
-        final effectiveTimestamp =
-            record.creationTimestamp + duplicateIndex * 0.000001;
+        final groupSize = groupSizes[timestampKey] ?? 1;
+        final double effectiveTimestamp;
+        if (groupHasTie[timestampKey] == true) {
+          final rank =
+              (groupSize - 1 - record.tieIndex).clamp(0, groupSize - 1);
+          effectiveTimestamp = record.creationTimestamp + rank * 0.000001;
+        } else {
+          // 老记录没有抓取序号：退回「按本轮顺序累加」，至少同一次恢复内可复现
+          final duplicateIndex = timestampSeen[timestampKey] ?? 0;
+          timestampSeen[timestampKey] = duplicateIndex + 1;
+          effectiveTimestamp =
+              record.creationTimestamp + duplicateIndex * 0.000001;
+        }
 
         try {
           outcome = await _restoreOne(
