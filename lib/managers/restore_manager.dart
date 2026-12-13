@@ -200,6 +200,10 @@ class RestoreManager {
       var skippedOriginal = 0;
       var skippedByPrint = 0;
       var skippedRestored = 0;
+      // 电脑端已经没有对应文件的记录（典型：清空备份目录后只重备了一部分，
+      // 旧记录仍指向已删除的文件）。提前跳过并单独计数 —— 否则它们会在下载
+      // 阶段变成一串「下载失败」，把真正的问题淹没在噪声里（2026-12-13 实测）。
+      var missingOnDisk = 0;
 
       for (final record in records) {
         if (originalStillThere.contains(record.localIdentifier)) {
@@ -218,6 +222,14 @@ class RestoreManager {
             restoredAssetId.isNotEmpty &&
             restoredStillThere.contains(restoredAssetId)) {
           skippedRestored++;
+          continue;
+        }
+        // 清单为空时不能据此判断（拉取失败 / 旧接收端 / 清单被清空），
+        // 只有清单非空才拿它当「电脑端确实有这个文件」的依据。
+        if (manifest != null &&
+            !manifest.isEmpty &&
+            !manifest.containsPath(record.relativePath)) {
+          missingOnDisk++;
           continue;
         }
         pending.add(record);
@@ -285,7 +297,9 @@ class RestoreManager {
         currentFile: '待恢复 ${pending.length} 条',
         logMessage: '核对完成：原照片仍在相册 $skippedOriginal 条（跳过）｜'
             '指纹匹配到本机已有 $skippedByPrint 条（跳过）｜'
-            '已导入且仍在相册 $skippedRestored 条（跳过）｜待恢复 ${pending.length} 条'
+            '已导入且仍在相册 $skippedRestored 条（跳过）'
+            '${missingOnDisk > 0 ? '｜电脑端已无文件 $missingOnDisk 条（跳过，需重新备份）' : ''}'
+            '｜待恢复 ${pending.length} 条'
             '｜按拍摄时间从旧到新写入'
             '${reorderedGroups > 0 ? '｜同一时刻并列 $reorderedGroups 组已按抓取序号排序' : ''}'
             '${legacyFlippedGroups > 0 ? '｜$legacyFlippedGroups 组无抓取序号，按旧规则翻转' : ''}'
@@ -293,12 +307,20 @@ class RestoreManager {
       );
 
       if (pending.isEmpty) {
+        // 全跳过了：要说清楚是「都还在」还是「电脑端文件没了」，否则用户看到
+        // 「无需导入」会以为备份是好的，其实文件早被清掉了。
+        final allMissing = missingOnDisk > 0 &&
+            skippedOriginal + skippedByPrint + skippedRestored == 0;
         yield RestoreProgress(
           completed: 0,
           total: records.length,
           percentage: 100,
-          currentFile: '相册里该有的都还在，无需从电脑导入',
-          logMessage: '无需导入：所有记录对应的照片当前都已在相册中',
+          currentFile: allMissing
+              ? '电脑端已无对应文件，需要重新备份'
+              : '相册里该有的都还在，无需从电脑导入',
+          logMessage: allMissing
+              ? '无需导入：$missingOnDisk 条记录对应的文件在电脑端已不存在（备份目录被清空过），请重新备份'
+              : '无需导入：所有记录对应的照片当前都已在相册中',
         );
         return;
       }

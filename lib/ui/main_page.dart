@@ -190,6 +190,22 @@ class _MainPageState extends State<MainPage> {
       sb.writeln(line);
     }
 
+    // LogService 的结构化日志（含 WARN / ERROR）。
+    // 上面的「操作日志」只是备份/恢复进度条上的文案，**不含告警** ——
+    // 2026-12-13 就因此漏看了一条「恢复后状态与备份不一致」的 WARN，
+    // 排查时多绕了一圈。诊断报告必须把告警也带上。
+    try {
+      final recent = LogService.instance.recentEntries;
+      if (recent.isNotEmpty) {
+        sb.writeln('--- 系统日志（含告警，共 ${recent.length} 条，最新在下）---');
+        for (final e in recent) {
+          sb.writeln(e.summary);
+        }
+      }
+    } catch (e) {
+      sb.writeln('读取系统日志失败: $e');
+    }
+
     // 电脑清单概况：这是「手机记录 vs 电脑实际文件」最直接的证据。
     // 不做逐文件校验（那是接收端 /verify 的事，App 侧复算一遍代价太高），
     // 只报条数与构成，够判断「清单是不是空的」「有没有退化成推断数据」。

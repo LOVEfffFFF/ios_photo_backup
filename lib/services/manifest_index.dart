@@ -276,6 +276,12 @@ class ManifestIndex {
   String verifyStateOf(String serverPath) =>
       _byPath[serverPath]?.verifyState ?? 'unchecked';
 
+  /// 清单里是否有这个服务器路径的记录
+  ///
+  /// 用途：清空备份目录后重备，旧记录会指向已被删除的文件 —— 恢复前先对一遍，
+  /// 提前跳过并明确计数，而不是等到下载阶段报一堆「下载失败」掩盖真正的问题。
+  bool containsPath(String serverPath) => _byPath.containsKey(serverPath);
+
   /// 查某个服务器路径记录的 sha256；没有记录时返回 null
   String? sha256Of(String serverPath) {
     final v = _shaByPath[serverPath];
