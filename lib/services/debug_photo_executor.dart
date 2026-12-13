@@ -662,6 +662,8 @@ class DebugPhotoExecutor implements DebugExecutor {
       'longitude': full?.longitude ?? 0,
       'subtypeRawValue': full?.subtypeRawValue ?? 0,
       'assetHasAdjustments': full?.hasAdjustments ?? false,
+      // 实况播放效果：0=无/默认 1=循环 2=来回 3=长曝光
+      'playbackVariation': full?.playbackVariation ?? 0,
       'resourceCount': detail.resourceCount,
       // iOS 自己那份编辑输入（PHContentEditingInput）。
       // 判「相册是否认为这张被编辑过」靠它，与资源里的 plist 是两条独立证据。

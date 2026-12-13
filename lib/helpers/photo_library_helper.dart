@@ -1413,6 +1413,7 @@ class AssetFullInfo {
     required this.formatDescriptionsUnsupported,
     required this.subtypeRawValue,
     required this.hasAdjustments,
+    required this.playbackVariation,
     required this.resources,
     required this.editing,
   });
@@ -1450,6 +1451,12 @@ class AssetFullInfo {
   /// 这是公开属性，比 `contentEditingInput.adjustmentData != nil` 可靠 ——
   /// ProRAW 上后者恒为 nil，会把已编辑的照片认成没编辑。
   final bool hasAdjustments;
+
+  /// 实况播放效果（0=无/默认 1=循环 2=来回 3=长曝光）
+  ///
+  /// 原生侧用 KVC 读 `playbackVariation`（CI 的 SDK 里没有这个 Swift 符号）。
+  /// 与 `subtypeRawValue` 的 photoLive 位组合才能定性五种状态。
+  final int playbackVariation;
 
   /// 逐个真读一遍的资源明细，见 [AssetResourceDetail]
   final List<AssetResourceDetail> resources;
@@ -1505,6 +1512,7 @@ class AssetFullInfo {
           raw['formatDescriptionsUnsupported'] == true,
       subtypeRawValue: (raw['subtypeRawValue'] as num?)?.toInt() ?? 0,
       hasAdjustments: raw['hasAdjustments'] == true,
+      playbackVariation: (raw['playbackVariation'] as num?)?.toInt() ?? 0,
       resources: rows().map(AssetResourceDetail.fromChannel).toList(),
       // `.cast()` 是惰性视图，元素类型不符时会在**访问时**才炸；
       // from() 是当场拷贝，行为可预期。
