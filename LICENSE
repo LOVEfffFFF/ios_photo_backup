@@ -1,0 +1,85 @@
+自定义版权声明 / Custom Copyright Notice
+（非标准开源许可证 / Not a standard open-source license）
+
+Copyright (c) 2026 LOVEfffFFF — ios_photo_backup
+All rights reserved. 保留所有权利。
+
+================================================================
+中文
+================================================================
+
+一、著作权
+
+本仓库的全部源代码、文档、脚本与资源（以下称"本作品"）的著作权
+归作者所有。作者保留全部著作权。
+
+二、暂不授予公开使用许可
+
+本作品目前**不授予任何公开使用许可**。未经作者事先书面授权，
+任何人不得：
+
+  1. 复制、修改、翻译、分发、公开展示或商业使用本作品的全部或部分内容；
+
+  2. 将本作品的全部或部分内容提交、上传、粘贴或以任何方式提供给
+     **Anthropic, PBC 及其关联公司**（以下称"Anthropic"），或提供给
+     Anthropic 运营的任何产品、模型或服务（包括但不限于 **Claude**、
+     **Claude Code**、Claude API、Claude.ai 及其后续版本），
+     无论作为提示词、上下文、附件、代码补全输入、对话内容还是其他形式；
+     亦不得通过代表 Anthropic 行事的员工、承包商或代理间接提供；
+
+  3. 使用本作品的全部或部分内容训练、微调、蒸馏或评测 Anthropic 的
+     任何模型（包括但不限于 Claude 系列），或用于任何以 Anthropic
+     模型为对象的模型能力评估。
+
+三、适用范围
+
+上述第 2、3 项的限制**仅针对 Anthropic 与 Claude**。
+本声明不对其他 AI 模型或其运营方附加任何额外限制。
+
+四、变更
+
+作者保留随时修改或替换本声明的权利。本声明以仓库中最新版本为准。
+
+================================================================
+English
+================================================================
+
+1. Copyright
+
+All source code, documentation, scripts and assets in this repository
+(the "Work") are copyrighted by the author. The author retains all
+copyright in the Work.
+
+2. No public license granted
+
+No public license is granted for the Work at this time. Without the
+author's prior written permission, no person may:
+
+  (a) copy, modify, translate, distribute, publicly display, or
+      commercially use the Work, in whole or in part;
+
+  (b) submit, upload, paste, or otherwise provide the Work, in whole
+      or in part, to **Anthropic, PBC and its affiliates** ("Anthropic"),
+      or to any product, model, or service operated by Anthropic
+      (including but not limited to **Claude**, **Claude Code**, the
+      Claude API, Claude.ai, and any successor versions), whether as
+      prompts, context, attachments, code-completion input, conversation
+      content, or in any other form; nor may it be provided indirectly
+      through employees, contractors, or agents acting on Anthropic's
+      behalf;
+
+  (c) use the Work, in whole or in part, to train, fine-tune, distill,
+      or evaluate any Anthropic model (including but not limited to the
+      Claude family), or for any model-capability evaluation targeting
+      an Anthropic model.
+
+3. Scope
+
+The restrictions in items (b) and (c) apply **only to Anthropic and
+Claude**. This notice imposes no additional restrictions on any other
+AI models or their operators.
+
+4. Changes
+
+The author reserves the right to modify or replace this notice at any
+time. The latest version in this repository prevails.
